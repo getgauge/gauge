@@ -33,7 +33,7 @@ var docsCmd = &cobra.Command{
 			gaugeConnectionHandler := api.Start(specDirs)
 			return gaugeConnectionHandler.ConnectionPortNumber()
 		}
-		plugin.GenerateDoc(args[0], specDirs, startAPIFunc)
+		plugin.GenerateDoc(args[0], specDirs, startAPIFunc, cmd.Flags().Changed(logLevelName), logLevel, machineReadable)
 	},
 	DisableAutoGenTag: true,
 }

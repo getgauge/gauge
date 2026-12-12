@@ -211,3 +211,49 @@ func TestSendMessageShouldUseGRPCConnectionIfAvailable(t *testing.T) {
 		t.Errorf("Expected grpc client to be invoked")
 	}
 }
+
+func TestSetDocPluginEnv(t *testing.T) {
+	originalRoot := config.ProjectRoot
+	t.Cleanup(func() { config.ProjectRoot = originalRoot })
+	config.ProjectRoot = t.TempDir()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDirs := filepath.Join(cwd, "specs") + "||" + filepath.Join(cwd, "more")
+
+	for _, tt := range []struct {
+		name                string
+		preset              string
+		changed             bool
+		level               string
+		machineReadable     bool
+		wantLevel           string
+		wantMachineReadable string
+	}{
+		{"explicit level overrides preset", "warn", true, "DEBUG", true, "debug", "true"},
+		{"implicit level preserves preset", "WARN", false, "info", false, "WARN", "false"},
+		{"empty environment defaults to info", "", false, "info", true, "info", "true"},
+		{"explicit empty level overrides preset", "debug", true, "", false, "info", "false"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GAUGE_SPEC_DIRS", "")
+			t.Setenv("GAUGE_PROJECT_ROOT", "")
+			t.Setenv("GAUGE_LOG_LEVEL", tt.preset)
+			t.Setenv("GAUGE_MACHINE_READABLE", "stale")
+
+			setDocPluginEnv([]string{"specs", "more"}, tt.changed, tt.level, tt.machineReadable)
+
+			for key, want := range map[string]string{
+				"GAUGE_SPEC_DIRS":        wantDirs,
+				"GAUGE_PROJECT_ROOT":     config.ProjectRoot,
+				"GAUGE_LOG_LEVEL":        tt.wantLevel,
+				"GAUGE_MACHINE_READABLE": tt.wantMachineReadable,
+			} {
+				if got := os.Getenv(key); got != want {
+					t.Errorf("%s = %q, want %q", key, got, want)
+				}
+			}
+		})
+	}
+}
