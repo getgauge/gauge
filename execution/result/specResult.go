@@ -52,7 +52,9 @@ func (specResult *SpecResult) AddScenarioResults(scenarioResults []Result) {
 func (specResult *SpecResult) AddTableDrivenScenarioResult(r *ScenarioResult, t *gauge_messages.ProtoTable, scenarioRowIndex int, specRowIndex int, specTableDriven bool) {
 	if r.GetFailed() {
 		specResult.IsFailed = true
-		specResult.ScenarioFailedCount++
+		// ScenarioFailedCount is aggregated once per distinct scenario by the
+		// caller (executeScenarioTableDrivenScenarios), not per data-table row,
+		// so that passed = executed - failed stays consistent with ScenarioCount.
 	}
 	specResult.AddExecTime(r.ExecTime())
 	pItem := &gauge_messages.ProtoItem{ // nolint
@@ -95,6 +97,8 @@ func (specResult *SpecResult) AddTableRelatedScenarioResult(scenarioResults [][]
 				protoTableDrivenScenario.IsScenarioTableDriven = true
 				protoTableDrivenScenario.ScenarioTableRowIndex = int32(result.ScenarioDataTableRowIndex)
 				protoTableDrivenScenario.ScenarioDataTable = result.ScenarioDataTable
+			} else {
+				protoTableDrivenScenario.ScenarioTableRowIndex = -1
 			}
 			protoItem := &gauge_messages.ProtoItem{ItemType: gauge_messages.ProtoItem_TableDrivenScenario, TableDrivenScenario: protoTableDrivenScenario} // nolint
 			specResult.ProtoSpec.Items = append(specResult.ProtoSpec.Items, protoItem)

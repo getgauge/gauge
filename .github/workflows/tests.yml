@@ -16,14 +16,15 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+      fail-fast: false
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'go.mod'
+          go-version-file: .tool-versions
       - name: Test
         run: go run build/make.go --test --verbose
 
@@ -34,17 +35,20 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
+      fail-fast: false
+
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'go.mod'
+          go-version-file: .tool-versions
       - name: Set up Nodejs
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 24
+          check-latest: 'true'
           cache: 'npm'
           cache-dependency-path: 'build/npm/package-lock.json'
 
@@ -101,15 +105,17 @@ jobs:
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest]
+      fail-fast: false
+
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'go.mod'
+          go-version-file: .tool-versions
       - name: Setup java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -194,19 +200,20 @@ jobs:
   build:
     name: Build ${{ matrix.os }} artifacts
     runs-on: ${{ matrix.os }}
-    needs: [ functional-tests, lsp-tests ]
+    needs: [ functional-tests ]
     strategy:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
+      fail-fast: false
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'go.mod'
+          go-version-file: .tool-versions
 
       - name: Install NSIS (windows)
         if: matrix.os == 'windows-latest'
@@ -231,27 +238,29 @@ jobs:
   benchmark:
     name: Benchmark ${{ matrix.project }} | PARALLEL= ${{ matrix.parallel }}
     runs-on: ubuntu-latest
-    needs: [ functional-tests, lsp-tests ]
+    needs: [ functional-tests ]
     if: github.event_name == 'pull_request'
     strategy:
       matrix:
         project: [java_simple, java_maven, java_gradle]
         parallel: ['parallel', 'serial', 'multithreaded']
+      fail-fast: false
+
     env:
       BENCHMARK_OUT_DIR: "../out"
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           path: gauge
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'gauge/go.mod'
-          cache-dependency-path: 'gauge/go.sum'
+          go-version-file: gauge/.tool-versions
+          cache-dependency-path: gauge/go.sum
       - name: Setup java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -266,7 +275,7 @@ jobs:
         run: gauge install java
 
       - name: Prep benchmark
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: getgauge/gauge-benchmarks
           path: gauge-benchmarks
@@ -296,7 +305,7 @@ jobs:
 
     steps:
       - name: Prep benchmark
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: getgauge/gauge-benchmarks
           path: gauge-benchmarks

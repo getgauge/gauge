@@ -11,12 +11,12 @@ jobs:
     name: Create package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'go.mod'
+          go-version-file: .tool-versions
 
       - name: Compile gauge
         run: go run build/make.go --all-platforms  --skip-windows
@@ -35,12 +35,12 @@ jobs:
     name: Create windows package
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           check-latest: true
-          go-version-file: 'go.mod'
+          go-version-file: .tool-versions
 
       - name: Compile gauge
         run: |
@@ -75,7 +75,7 @@ jobs:
     env:
       GITHUB_TOKEN: '${{ secrets.GAUGEBOT_GITHUB_TOKEN }}'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
@@ -104,7 +104,7 @@ jobs:
     env:
       GITHUB_TOKEN: '${{ secrets.GAUGEBOT_GITHUB_TOKEN }}'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
@@ -142,13 +142,14 @@ jobs:
     runs-on: ubuntu-latest
     needs: [gauge-version]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: git fetch --prune --unshallow
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: '3.14'
+          check-latest: 'true'
           cache: 'pip' # caching pip dependencies
 
       - name: Fetch gauge version
@@ -178,12 +179,13 @@ jobs:
       id-token: write  # Required for OIDC trusted publishing to NPM
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: git fetch --prune --unshallow
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
+          check-latest: 'true'
           cache: 'npm'
           cache-dependency-path: 'build/npm/package-lock.json'
           registry-url: 'https://registry.npmjs.org'
@@ -203,8 +205,7 @@ jobs:
           git config --global user.email "$(git --no-pager log --format=format:'%ae' -n 1)"
 
       - name: Deploy npm
-        run: | # See https://github.com/actions/setup-node/issues/1440
-          unset NODE_AUTH_TOKEN
+        run: |
           cd build/npm
           npm version $GAUGE_VERSION
           npm publish --access=public
@@ -213,7 +214,7 @@ jobs:
     runs-on: windows-latest
     needs: [gauge-version, windows-package]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: git fetch --prune --unshallow
 
       - name: Fetch gauge version

@@ -1,23 +1,41 @@
-certifi==2026.2.25
-charset-normalizer==3.4.6
-docutils==0.22.4
+# =============================================================================
+# Direct dependencies
+# These are imported in the code or invoked by the build/test/release scripts.
+# Edit these by hand.
+# =============================================================================
+
+# Runtime (mirrors install_requires in setup.tmpl)
+requests==2.34.2
+
+# Build / codegen
+setuptools==84.2.1
+
+# Publish
+twine==7.0.0
+
+# =============================================================================
+# Locked transitive dependencies
+# Pulled in by the direct deps above; not imported directly. Pinned here for
+# reproducible installs. Do not edit by hand -- regenerate periodically after
+# changing a direct dep
+# =============================================================================
+certifi==2026.11.20
+charset-normalizer==3.5.3
+docutils==0.23
 id==1.6.1
-idna==3.11
+idna==3.20
 jaraco.classes==3.4.0
 jaraco.context==6.1.2
-jaraco.functools==4.4.0
+jaraco.functools==4.6.0
 keyring==25.7.0
-markdown-it-py==4.0.0
+markdown-it-py==4.3.0
 mdurl==0.1.2
-more-itertools==10.8.0
-nh3==0.3.4
-packaging==26.0
-Pygments==2.20.0
-readme-renderer==44.0
-requests==2.33.0
+more-itertools==11.2.1
+nh3==0.3.8
+packaging==26.4
+Pygments==2.21.0
+readme-renderer==46.0
 requests-toolbelt==1.0.0
 rfc3986==2.0.0
-rich==14.3.3
-setuptools==82.0.1
-twine==6.2.0
-urllib3==2.6.3
+rich==15.0.0
+urllib3==2.8.0
