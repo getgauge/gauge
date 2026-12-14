@@ -7,6 +7,7 @@
 package formatter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/getgauge/gauge-proto/go/gauge_messages"
@@ -365,6 +366,71 @@ func (s *MySuite) TestFormatSpecificationWithTableContainingDynamicParameters(c 
    |1 |<foo>|
    |2 |bar  |
 `)
+}
+
+func (s *MySuite) TestFormatSpecificationPreservesTableEscapes(c *C) {
+	input := `# Spec
+|id|a\|b|
+|1|x\\y|
+## Scenario
+* Check
+|id|value|
+|<id>|"\"content\""|
+|2|first\nnext|
+|3|a\|b|
+|4|end\\|
+|5|space\   |
+`
+	want := `# Spec
+   |id|a\|b|
+   |--|----|
+   |1 |x\\y|
+## Scenario
+* Check
+
+   |id  |value        |
+   |----|-------------|
+   |<id>|"\"content\""|
+   |2   |first\nnext  |
+   |3   |a\|b         |
+   |4   |end\\        |
+   |5   |space\       |
+`
+	for range 2 {
+		spec, result, err := new(parser.SpecParser).Parse(input, gauge.NewConceptDictionary(), "example.spec")
+		c.Assert(err, IsNil)
+		c.Assert(result.ParseErrors, HasLen, 0)
+		table := &spec.LatestScenario().LatestStep().GetLastArg().Table
+		c.Assert(table.Rows(), DeepEquals, [][]string{
+			{"<id>", `""content""`}, {"2", "firstnnext"}, {"3", "a|b"}, {"4", `end\`}, {"5", "space"},
+		})
+		input = FormatSpecification(spec)
+		c.Assert(input, Equals, want)
+
+		table.Columns[1][2] = gauge.GetTableCell("edit")
+		c.Assert(FormatSpecification(spec), Equals, strings.Replace(want, `|3   |a\|b`, "|3   |edit", 1))
+	}
+}
+
+func TestFormatTableInStepAndDocument(t *testing.T) {
+	const heading = "# Spec\n## Scenario\n"
+	spec, result, err := new(parser.SpecParser).Parse(heading+"* Check\n|v|\n|a\\|b|\n", gauge.NewConceptDictionary(), "example.spec")
+	if err != nil || !result.Ok {
+		t.Fatalf("parse failed: %v, %v", err, result)
+	}
+	step := spec.LatestScenario().LatestStep()
+	t.Run("report", func(t *testing.T) {
+		const want = "* Check\n\n   |v  |\n   |---|\n   |a|b|\n"
+		if got := FormatStep(step); got != want {
+			t.Errorf("FormatStep = %q, want %q", got, want)
+		}
+	})
+	t.Run("source", func(t *testing.T) {
+		const want = heading + "* Check\n\n   |v   |\n   |----|\n   |a\\|b|\n"
+		if got := FormatSpecification(spec); got != want {
+			t.Errorf("FormatSpecification = %q, want %q", got, want)
+		}
+	})
 }
 
 func (s *MySuite) TestFormatShouldRetainNewlines(c *C) {
