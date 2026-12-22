@@ -383,7 +383,24 @@ func startPluginsForExecution(m *manifest.Manifest) (Handler, []string) {
 	return handler, warnings
 }
 
-func GenerateDoc(pluginName string, specDirs []string, startAPIFunc func([]string) int) {
+func setDocPluginEnv(specDirs []string, logLevelChanged bool, logLevel string, machineReadable bool) {
+	var sources []string
+	for _, src := range specDirs {
+		path, _ := filepath.Abs(src)
+		sources = append(sources, path)
+	}
+	_ = os.Setenv("GAUGE_SPEC_DIRS", strings.Join(sources, "||"))
+	_ = os.Setenv("GAUGE_PROJECT_ROOT", config.ProjectRoot)
+	if logLevelChanged || os.Getenv("GAUGE_LOG_LEVEL") == "" {
+		if !logLevelChanged || logLevel == "" {
+			logLevel = "info"
+		}
+		_ = os.Setenv("GAUGE_LOG_LEVEL", strings.ToLower(logLevel))
+	}
+	_ = os.Setenv("GAUGE_MACHINE_READABLE", strconv.FormatBool(machineReadable))
+}
+
+func GenerateDoc(pluginName string, specDirs []string, startAPIFunc func([]string) int, logLevelChanged bool, logLevel string, machineReadable bool) {
 	pd, err := GetPluginDescriptor(pluginName, "")
 	if err != nil {
 		logger.Fatalf(true, "Error starting plugin %s. Failed to get plugin.json. %s. To install, run `gauge install %s`.", pluginName, err.Error(), pluginName)
@@ -394,13 +411,7 @@ func GenerateDoc(pluginName string, specDirs []string, startAPIFunc func([]strin
 	if !pd.hasScope(docScope) {
 		logger.Fatalf(true, "Invalid plugin name: %s, this plugin cannot generate documentation.", pd.Name)
 	}
-	var sources []string
-	for _, src := range specDirs {
-		path, _ := filepath.Abs(src)
-		sources = append(sources, path)
-	}
-	_ = os.Setenv("GAUGE_SPEC_DIRS", strings.Join(sources, "||"))
-	_ = os.Setenv("GAUGE_PROJECT_ROOT", config.ProjectRoot)
+	setDocPluginEnv(specDirs, logLevelChanged, logLevel, machineReadable)
 	if pd.hasCapability(gRPCSupportCapability) {
 		p, err := startPlugin(pd, docScope)
 		if err != nil {
