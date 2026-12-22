@@ -41,7 +41,7 @@ func (formatter *formatter) Tags(tags *gauge.Tags) {
 }
 
 func (formatter *formatter) Table(table *gauge.Table) {
-	formatter.buffer.WriteString(strings.TrimPrefix(FormatTable(table), "\n"))
+	formatter.buffer.WriteString(strings.TrimPrefix(formatSourceTable(table), "\n"))
 }
 
 func (formatter *formatter) DataTable(dataTable *gauge.DataTable) {
@@ -60,7 +60,7 @@ func (formatter *formatter) Scenario(scenario *gauge.Scenario) {
 }
 
 func (formatter *formatter) Step(step *gauge.Step) {
-	formatter.buffer.WriteString(FormatStep(step))
+	formatter.buffer.WriteString(formatStep(step, formatSourceTable))
 }
 
 func (formatter *formatter) Comment(comment *gauge.Comment) {
