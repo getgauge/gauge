@@ -8,10 +8,13 @@ package cmd
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/getgauge/gauge/gauge"
@@ -63,6 +66,85 @@ func TestSaveCommandArgs(t *testing.T) {
 	err := cmd.Run()
 	if err != nil {
 		t.Fatalf("process ran with err %v, want exit status 0", err)
+	}
+}
+
+func TestPluginInstallFailure(t *testing.T) {
+	// Run in a child process because both the command and fatal logger call os.Exit.
+	const specsExecuted = 42
+	if repo := os.Getenv("GAUGE_TEST_PLUGIN_REPO"); repo != "" {
+		dir, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		config.ProjectRoot = dir
+		if config.GaugeRepositoryUrl() != repo {
+			t.Fatal("expected the local plugin repository")
+		}
+		execution.ExecuteSpecs = func([]string) int { return specsExecuted }
+		os.Args = []string{"gauge", os.Getenv("GAUGE_TEST_COMMAND")}
+		if os.Args[1] == "run" {
+			os.Args = append(os.Args, "specs")
+		}
+		if err := GaugeCmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	for _, tc := range []struct {
+		name, command, manifest, plugin string
+		wantExit                        int
+	}{
+		{"runner", "run", `{"Language":"missing"}`, "missing", 1},
+		{"optional", "run", `{"Language":"local","Plugins":["missing"]}`, "missing", specsExecuted},
+		{"duplicate", "run", `{"Language":"missing","Plugins":["missing"]}`, "missing", 1},
+		{"manual", "install", `{"Language":"local","Plugins":["local"]}`, "local", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			repo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/"+tc.plugin {
+					t.Errorf("unexpected request for %s", r.URL.Path)
+				}
+				requests.Add(1)
+				http.NotFound(w, r)
+			}))
+			defer repo.Close()
+
+			dir := t.TempDir()
+			home := filepath.Join(dir, "gauge-home")
+			write := func(path, data string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(filepath.Join(dir, "manifest.json"), tc.manifest)
+			write(filepath.Join(home, "config", "gauge.properties"), "check_updates = false\ngauge_repository_url = "+repo.URL+"\n")
+			// A compatible language runner, but not a regular plugin (no plugin.json).
+			write(filepath.Join(home, "plugins", "local", "1.0.0", "local.json"),
+				`{"GaugeVersionSupport":{"Minimum":"0.0.1"}}`)
+
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestPluginInstallFailure$", "-test.timeout=30s")
+			cmd.Dir = dir
+			cmd.Env = append(cmd.Environ(), "HOME="+dir, "USERPROFILE="+dir, "GAUGE_HOME="+home,
+				"GAUGE_PLUGIN_INSTALL=true", "GAUGE_TEST_PLUGIN_REPO="+repo.URL, "GAUGE_TEST_COMMAND="+tc.command)
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.wantExit {
+				t.Fatalf("got %v, want exit %d:\n%s", err, tc.wantExit, out)
+			}
+			msg := fmt.Sprintf("Failed to install plugin '%s'.", tc.plugin)
+			if requests.Load() != 1 || strings.Count(string(out), msg) != 1 {
+				t.Fatalf("expected one request and one installation error, got %d requests:\n%s", requests.Load(), out)
+			}
+			if fatal := strings.Contains(string(out), "Error ---"); fatal != (tc.wantExit == 1) {
+				t.Fatalf("unexpected fatal error formatting:\n%s", out)
+			}
+		})
 	}
 }
 

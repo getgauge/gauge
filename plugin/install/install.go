@@ -507,13 +507,28 @@ func getRunnerJSONContents(file string) (*runner.RunnerInfo, error) {
 	return &r, nil
 }
 
-// AllPlugins install the latest version of all plugins specified in Gauge project manifest file
+type installOptions struct {
+	silent       bool
+	languageOnly bool
+	forRun       bool
+}
+
+// AllPlugins installs the latest version of plugins specified in the project manifest.
 func AllPlugins(silent, languageOnly bool) {
+	installAllPlugins(installOptions{silent: silent, languageOnly: languageOnly})
+}
+
+// PluginsForRun stops execution if the project's language runner fails to install.
+func PluginsForRun(silent bool) {
+	installAllPlugins(installOptions{silent: silent, forRun: true})
+}
+
+func installAllPlugins(opts installOptions) {
 	manifest, err := manifest.ProjectManifest()
 	if err != nil {
 		logger.Fatal(true, err.Error())
 	}
-	installPluginsFromManifest(manifest, silent, languageOnly)
+	installPluginsFromManifest(manifest, opts)
 }
 
 // UpdatePlugins updates all the currently installed plugins to its latest version
@@ -540,6 +555,14 @@ func UpdatePlugins(silent bool) {
 // HandleInstallResult handles the result of plugin Installation
 // TODO: Merge both HandleInstallResult and HandleUpdateResult, eliminate boolean exitIfFailure
 func HandleInstallResult(result InstallResult, pluginName string, exitIfFailure bool) bool {
+	ok := handleInstallResult(result, pluginName, logger.Errorf)
+	if !ok && exitIfFailure {
+		os.Exit(1)
+	}
+	return ok
+}
+
+func handleInstallResult(result InstallResult, pluginName string, onFailure func(bool, string, ...interface{})) bool {
 	if result.Info != "" {
 		logger.Debug(true, result.Info)
 	}
@@ -551,12 +574,9 @@ func HandleInstallResult(result InstallResult, pluginName string, exitIfFailure 
 	}
 	if !result.Success {
 		if result.Version != "" {
-			logger.Errorf(true, "Failed to install plugin '%s' version %s.\nReason: %s", pluginName, result.Version, result.getMessage())
+			onFailure(true, "Failed to install plugin '%s' version %s.\nReason: %s", pluginName, result.Version, result.getMessage())
 		} else {
-			logger.Errorf(true, "Failed to install plugin '%s'.\nReason: %s", pluginName, result.getMessage())
-		}
-		if exitIfFailure {
-			os.Exit(1)
+			onFailure(true, "Failed to install plugin '%s'.\nReason: %s", pluginName, result.getMessage())
 		}
 		return false
 	}
@@ -591,22 +611,29 @@ func HandleUpdateResult(result InstallResult, pluginName string, exitIfFailure b
 	return true
 }
 
-func installPluginsFromManifest(manifest *manifest.Manifest, silent, languageOnly bool) {
+func installPluginsFromManifest(manifest *manifest.Manifest, opts installOptions) {
 	pluginsMap := make(map[string]bool)
 	if manifest.Language != "" {
 		pluginsMap[manifest.Language] = true
 	}
 
-	if !languageOnly {
+	if !opts.languageOnly {
 		for _, plugin := range manifest.Plugins {
-			pluginsMap[plugin] = false
+			// During run a duplicate plugin entry must not make the runner optional.
+			if !opts.forRun || plugin != manifest.Language {
+				pluginsMap[plugin] = false
+			}
 		}
 	}
 
 	for pluginName, isRunner := range pluginsMap {
 		if !IsCompatiblePluginInstalled(pluginName, isRunner) {
 			logger.Infof(true, "Compatible version of plugin %s not found. Installing plugin %s...", pluginName, pluginName)
-			HandleInstallResult(Plugin(pluginName, "", silent), pluginName, false)
+			onFailure := logger.Errorf
+			if opts.forRun && isRunner {
+				onFailure = logger.Fatalf
+			}
+			handleInstallResult(Plugin(pluginName, "", opts.silent), pluginName, onFailure)
 		} else {
 			logger.Debugf(true, "Plugin %s is already installed.", pluginName)
 		}

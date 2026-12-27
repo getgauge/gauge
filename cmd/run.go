@@ -228,7 +228,11 @@ func addFlagsToExecutionArgs(flags *pflag.FlagSet) {
 
 func installMissingPlugins(flag, languageOnly bool) {
 	if flag && os.Getenv("GAUGE_PLUGIN_INSTALL") != "false" {
-		install.AllPlugins(machineReadable, languageOnly)
+		if languageOnly {
+			install.AllPlugins(machineReadable, true)
+			return
+		}
+		install.PluginsForRun(machineReadable)
 	}
 }
 
