@@ -9,6 +9,8 @@ package parser
 import (
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/getgauge/gauge/gauge"
 )
@@ -107,6 +109,38 @@ func processTable(parser *SpecParser, token *Token) ([]error, bool) {
 	}
 
 	return errs, false
+}
+
+// processTable decodes the values for execution. Only revisit rows with escapes
+// to retain their spelling for formatting, respecting the same escaped delimiters.
+func (token *Token) preserveTableEscapes(table *gauge.Table) {
+	if !strings.ContainsRune(token.Value, '\\') {
+		return
+	}
+	column, start, lastEscape := 0, 1, -1
+	for i := 1; i < len(token.Value); i++ {
+		switch token.Value[i] {
+		case '\\':
+			lastEscape = i
+			i++ // The escaped byte cannot start a delimiter or another escape.
+		case '|':
+			if lastEscape >= start && column < len(token.Args) {
+				source := escapedCellSource(token.Value[start:i], lastEscape-start)
+				table.PreserveCellEscape(column, token.Args[column], source)
+			}
+			start = i + 1
+			column++
+		}
+	}
+}
+
+// Trim table padding, but keep the last escaped rune even if it is whitespace.
+func escapedCellSource(cell string, lastEscape int) string {
+	_, size := utf8.DecodeRuneInString(cell[lastEscape+1:])
+	end := lastEscape + 1 + size
+	end += len(strings.TrimRightFunc(cell[end:], unicode.IsSpace))
+	// A short escaped cell should not keep the entire input line alive.
+	return strings.Clone(strings.TrimLeftFunc(cell[:end], unicode.IsSpace))
 }
 
 func splitAndTrimTags(tag string) []string {

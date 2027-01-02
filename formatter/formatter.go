@@ -56,6 +56,10 @@ func getParseResult(results []*parser.ParseResult) map[string]*parser.ParseResul
 }
 
 func FormatStep(step *gauge.Step) string {
+	return formatStep(step, FormatTable)
+}
+
+func formatStep(step *gauge.Step, renderTable func(*gauge.Table) string) string {
 	text := step.Value
 	paramCount := strings.Count(text, gauge.ParameterPlaceholder)
 	for i := 0; i < paramCount; i++ {
@@ -64,7 +68,7 @@ func FormatStep(step *gauge.Step) string {
 		stripBeforeArg := ""
 		switch argument.ArgType {
 		case gauge.TableArg:
-			formattedArg = fmt.Sprintf("\n%s", FormatTable(&argument.Table))
+			formattedArg = fmt.Sprintf("\n%s", renderTable(&argument.Table))
 			stripBeforeArg = " "
 		case gauge.Dynamic, gauge.SpecialString, gauge.SpecialTable:
 			formattedArg = fmt.Sprintf("<%s>", parser.GetUnescapedString(argument.Name))
@@ -119,11 +123,22 @@ func FormatHeading(heading, headingChar string) string {
 }
 
 func FormatTable(table *gauge.Table) string {
-	columnToWidthMap := make(map[int]int)
-	for i, header := range table.Headers {
-		//table.get(header) returns a list of cells in that particular column
-		cells, _ := table.Get(header)
-		columnToWidthMap[i] = findLongestCellWidth(cells, len(header))
+	return formatTable(table.Headers, table.Rows())
+}
+
+func formatSourceTable(table *gauge.Table) string {
+	return formatTable(table.SourceRows())
+}
+
+func formatTable(headers []string, rows [][]string) string {
+	widths := make([]int, len(headers))
+	for i, header := range headers {
+		widths[i] = len(header)
+	}
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], len([]rune(cell)))
+		}
 	}
 
 	var tableStringBuffer strings.Builder
@@ -133,24 +148,24 @@ func FormatTable(table *gauge.Table) string {
 	}
 
 	_, _ = fmt.Fprintf(&tableStringBuffer, "%s|", getRepeatedChars(" ", tableLeftSpacing))
-	for i, header := range table.Headers {
-		width := columnToWidthMap[i]
+	for i, header := range headers {
+		width := widths[i]
 		_, _ = fmt.Fprintf(&tableStringBuffer, "%s|", addPaddingToCell(header, width))
 	}
 
 	tableStringBuffer.WriteString("\n")
 	_, _ = fmt.Fprintf(&tableStringBuffer, "%s|", getRepeatedChars(" ", tableLeftSpacing))
-	for i := range table.Headers {
-		width := columnToWidthMap[i]
+	for i := range headers {
+		width := widths[i]
 		cell := getRepeatedChars("-", width)
 		_, _ = fmt.Fprintf(&tableStringBuffer, "%s|", addPaddingToCell(cell, width))
 	}
 
 	tableStringBuffer.WriteString("\n")
-	for _, row := range table.Rows() {
+	for _, row := range rows {
 		_, _ = fmt.Fprintf(&tableStringBuffer, "%s|", getRepeatedChars(" ", tableLeftSpacing))
 		for i, cell := range row {
-			width := columnToWidthMap[i]
+			width := widths[i]
 			_, _ = fmt.Fprintf(&tableStringBuffer, "%s|", addPaddingToCell(cell, width))
 		}
 		tableStringBuffer.WriteString("\n")
@@ -163,17 +178,6 @@ func addPaddingToCell(cellValue string, width int) string {
 	cellRunes := []rune(cellValue)
 	padding := getRepeatedChars(" ", width-len(cellRunes))
 	return fmt.Sprintf("%s%s", string(cellRunes), padding)
-}
-
-func findLongestCellWidth(columnCells []gauge.TableCell, minValue int) int {
-	longestLength := minValue
-	for _, cellValue := range columnCells {
-		cellValueLen := len([]rune(cellValue.GetValue()))
-		if cellValueLen > longestLength {
-			longestLength = cellValueLen
-		}
-	}
-	return longestLength
 }
 
 func FormatComment(comment *gauge.Comment) string {
@@ -241,7 +245,7 @@ func sortConcepts(conceptDictionary *gauge.ConceptDictionary, conceptMap map[str
 }
 
 func formatConceptSteps(conceptMap map[string]string, concept *gauge.Concept) {
-	conceptMap[concept.FileName] += strings.TrimSpace(strings.Replace(FormatStep(concept.ConceptStep), "*", "#", 1)) + "\n"
+	conceptMap[concept.FileName] += strings.TrimSpace(strings.Replace(formatStep(concept.ConceptStep, formatSourceTable), "*", "#", 1)) + "\n"
 	for i := 1; i < len(concept.ConceptStep.Items); i++ {
 		conceptMap[concept.FileName] += formatItem(concept.ConceptStep.Items[i])
 	}
@@ -268,10 +272,10 @@ func formatItem(item gauge.Item) string {
 		return fmt.Sprintf("%s\n", comment.Value)
 	case gauge.StepKind:
 		step := item.(*gauge.Step)
-		return FormatStep(step)
+		return formatStep(step, formatSourceTable)
 	case gauge.DataTableKind:
 		dataTable := item.(*gauge.DataTable)
-		return FormatTable(dataTable.Table)
+		return formatSourceTable(dataTable.Table)
 	case gauge.TagKind:
 		tags := item.(*gauge.Tags)
 		return FormatTags(tags)

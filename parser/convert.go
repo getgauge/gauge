@@ -205,6 +205,7 @@ func (parser *SpecParser) initializeConverters() []func(*Token, *int, *gauge.Spe
 			if !scn.DataTable.Table.IsInitialized() {
 				dataTable := &gauge.Table{LineNo: token.LineNo}
 				dataTable.AddHeaders(token.Args)
+				token.preserveTableEscapes(dataTable)
 				scn.AddDataTable(dataTable)
 			} else {
 				scn.AddComment(&gauge.Comment{Value: token.LineText(), LineNo: token.LineNo})
@@ -215,6 +216,7 @@ func (parser *SpecParser) initializeConverters() []func(*Token, *int, *gauge.Spe
 			if !spec.DataTable.Table.IsInitialized() {
 				dataTable := &gauge.Table{LineNo: token.LineNo}
 				dataTable.AddHeaders(token.Args)
+				token.preserveTableEscapes(dataTable)
 				spec.AddDataTable(dataTable)
 			} else {
 				spec.AddComment(&gauge.Comment{Value: token.LineText(), LineNo: token.LineNo})
@@ -272,6 +274,7 @@ func (parser *SpecParser) initializeConverters() []func(*Token, *int, *gauge.Spe
 				result = ParseResult{Ok: false, Warnings: warnings, ParseErrors: err}
 			} else {
 				t.Table.AddRowValues(tableValues)
+				token.preserveTableEscapes(t.Table)
 				result = ParseResult{Ok: true, Warnings: warnings}
 			}
 		}
@@ -328,6 +331,7 @@ func addInlineTableHeader(step *gauge.Step, token *Token) {
 	step.Value = fmt.Sprintf("%s %s", step.Value, gauge.ParameterPlaceholder)
 	step.HasInlineTable = true
 	step.AddInlineTableHeaders(token.Args)
+	token.preserveTableEscapes(&step.GetLastArg().Table)
 }
 
 func addInlineTableRow(step *gauge.Step, token *Token, argLookup *gauge.ArgLookup, fileName string) ParseResult {
@@ -336,6 +340,7 @@ func addInlineTableRow(step *gauge.Step, token *Token, argLookup *gauge.ArgLooku
 		return ParseResult{Ok: false, Warnings: warnings, ParseErrors: err}
 	}
 	step.AddInlineTableRow(tableValues)
+	token.preserveTableEscapes(&step.GetLastArg().Table)
 	return ParseResult{Ok: true, Warnings: warnings}
 }
 

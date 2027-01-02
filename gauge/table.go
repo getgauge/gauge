@@ -6,13 +6,54 @@
 
 package gauge
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 type Table struct {
 	headerIndexMap map[string]int
+	escapedCells   *escapedCell
 	Columns        [][]TableCell
 	Headers        []string
 	LineNo         int
+}
+
+type escapedCell struct {
+	row, column   int
+	value, source string
+	next          *escapedCell
+}
+
+// PreserveCellEscape records the source spelling of a cell in the last added row.
+// The header is row zero. Extra cells are ignored just as in addRows.
+func (table *Table) PreserveCellEscape(column int, value, source string) {
+	if column >= 0 && column < len(table.Columns) {
+		row := len(table.Columns[column])
+		table.escapedCells = &escapedCell{row, column, value, source, table.escapedCells}
+	}
+}
+
+// SourceRows preserves escapes when formatting without changing the values used for execution.
+func (table *Table) SourceRows() ([]string, [][]string) {
+	headers, rows := table.Headers, table.Rows()
+	if table.escapedCells == nil {
+		return headers, rows
+	}
+	headers = slices.Clone(headers)
+	for cell := table.escapedCells; cell != nil; cell = cell.next {
+		row := headers
+		if cell.row > 0 {
+			if cell.row > len(rows) {
+				continue
+			}
+			row = rows[cell.row-1]
+		}
+		if cell.column < len(row) && row[cell.column] == cell.value {
+			row[cell.column] = cell.source
+		}
+	}
+	return headers, rows
 }
 
 type DataTable struct {
@@ -86,6 +127,7 @@ func (table *Table) headerExists(header string) bool {
 }
 
 func (table *Table) AddHeaders(columnNames []string) {
+	table.escapedCells = nil
 	table.headerIndexMap = make(map[string]int)
 	table.Headers = make([]string, len(columnNames))
 	table.Columns = make([][]TableCell, len(columnNames))
