@@ -171,3 +171,29 @@ func (s *MySuite) TestIsPlatformIndependentZipFile(c *C) {
 	c.Assert(isPlatformIndependent(javaNightly), Equals, false)
 	c.Assert(isPlatformIndependent(csharpNightly), Equals, true)
 }
+
+func TestRunnerInstallFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result InstallResult
+		want   string
+	}{
+		{"versioned", InstallResult{Version: "2.3.4", Error: fmt.Errorf("npm missing")}, "Failed to install plugin 'js' version 2.3.4.\nReason: npm missing"},
+		{"unversioned", installError(fmt.Errorf("npm missing")), "Failed to install plugin 'js'.\nReason: npm missing"},
+		{"skipped", InstallResult{Skipped: true}, ""},
+		{"success", InstallResult{Success: true}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			ok := handleInstallResult(tc.result, "js", func(stdout bool, format string, args ...interface{}) {
+				if !stdout || got != "" {
+					t.Fatal("expected a single user-facing installation error")
+				}
+				got = fmt.Sprintf(format, args...)
+			})
+			if got != tc.want || ok != (tc.want == "") {
+				t.Fatalf("got (%t, %q), want (%t, %q)", ok, got, tc.want == "", tc.want)
+			}
+		})
+	}
+}
