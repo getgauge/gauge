@@ -343,21 +343,45 @@ func (e *specExecutor) executeScenario(scenario *gauge.Scenario) (*result.Scenar
 	return scenarioResult, nil
 }
 
+func (e *specExecutor) tearDownItems() []gauge.Item {
+	tearDownStart := -1
+	for i, item := range e.specification.Items {
+		if item.Kind() == gauge.TearDownKind {
+			tearDownStart = i
+			break
+		}
+	}
+	if tearDownStart == -1 {
+		items := make([]gauge.Item, len(e.specification.TearDownSteps))
+		for i, step := range e.specification.TearDownSteps {
+			items[i] = step
+		}
+		return items
+	}
+	var items []gauge.Item
+	for _, item := range e.specification.Items[tearDownStart+1:] {
+		if item.Kind() == gauge.StepKind || item.Kind() == gauge.CommentKind {
+			items = append(items, item)
+		}
+	}
+	return items
+}
+
 func (e *specExecutor) addAllItemsForScenarioExecution(scenario *gauge.Scenario, scenarioResult *result.ScenarioResult) error {
 	contexts, err := e.getItemsForScenarioExecution(e.specification.Contexts)
 	if err != nil {
 		return err
 	}
 	scenarioResult.AddContexts(contexts)
-	tearDownSteps, err := e.getItemsForScenarioExecution(e.specification.TearDownSteps)
-	if err != nil {
-		return err
-	}
-	scenarioResult.AddTearDownSteps(tearDownSteps)
 	lookup, err := e.dataTableLookup()
 	if err != nil {
 		return err
 	}
+	tearDownSteps, err := resolveItems(e.tearDownItems(), lookup, e.setSkipInfo)
+	if err != nil {
+		return err
+	}
+	scenarioResult.AddTearDownSteps(tearDownSteps)
 	if scenario.ScenarioDataTableRow.IsInitialized() {
 		parser.GetResolvedDataTablerows(&scenario.ScenarioDataTableRow)
 		if err = lookup.ReadDataTableRow(&scenario.ScenarioDataTableRow, 0); err != nil {
