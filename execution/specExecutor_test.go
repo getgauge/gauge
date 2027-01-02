@@ -747,3 +747,174 @@ func TestExecuteScenarioShoulHaveRetriesInfo(t *testing.T) {
 			se.currentExecutionInfo.CurrentScenario.Retries.CurrentRetry)
 	}
 }
+
+func TestExecuteScenarioIncludesTearDownComments(t *testing.T) {
+	origMaxRetries, origRetryTags := MaxRetriesCount, RetryOnlyTags
+	MaxRetriesCount, RetryOnlyTags = 1, ""
+	defer func() {
+		MaxRetriesCount, RetryOnlyTags = origMaxRetries, origRetryTags
+	}()
+
+	specText := `This is my lovely test
+=====================
+Created by me
+
+tags: asReadyAsIllEverBe
+
+Scenario
+--------
+
+__SETUP__
+* Note the DB time as "StartTestTime"
+
+__INITIATE AND VERIFY__
+* Send message "GoofyMessage"
+
+___
+
+__TEAR DOWN__
+* Delete from "dbo.Error"
+Trailing teardown comment
+`
+	spec, res, err := new(parser.SpecParser).Parse(specText, gauge.NewConceptDictionary(), "")
+	if err != nil {
+		t.Fatalf("Unexpected parse error: %v", err)
+	}
+	if !res.Ok {
+		t.Fatalf("Expected spec to parse cleanly, got errors: %v", res.ParseErrors)
+	}
+
+	var executedSteps []string
+	r := &mockRunner{
+		ExecuteAndGetStatusFunc: func(m *gauge_messages.Message) *gauge_messages.ProtoExecutionResult {
+			if m.GetMessageType() == gauge_messages.Message_ExecuteStep {
+				executedSteps = append(executedSteps, m.GetExecuteStepRequest().GetActualStepText())
+			}
+			return &gauge_messages.ProtoExecutionResult{}
+		},
+	}
+	h := &mockPluginHandler{NotifyPluginsfunc: func(m *gauge_messages.Message) {}, GracefullyKillPluginsfunc: func() {}}
+	se := newSpecExecutor(spec, r, h, gauge.NewBuildErrors(), 0)
+
+	sceResult, err := se.executeScenario(spec.Scenarios[0])
+	if err != nil {
+		t.Fatalf("Unexpected error executing scenario: %v", err)
+	}
+
+	tearDownItems := sceResult.ProtoScenario.GetTearDownSteps()
+	if len(tearDownItems) != 4 {
+		t.Fatalf("Expected 4 tear down items (blank line comment, comment, step, comment), got %d: %v", len(tearDownItems), tearDownItems)
+	}
+	if tearDownItems[0].GetItemType() != gauge_messages.ProtoItem_Comment || tearDownItems[0].GetComment().GetText() != "\n" {
+		t.Errorf("Expected first tear down item to be blank-line comment '\\n', got %v", tearDownItems[0])
+	}
+	if tearDownItems[1].GetItemType() != gauge_messages.ProtoItem_Comment || tearDownItems[1].GetComment().GetText() != "__TEAR DOWN__" {
+		t.Errorf("Expected second tear down item to be comment '__TEAR DOWN__', got %v", tearDownItems[1])
+	}
+	if tearDownItems[2].GetItemType() != gauge_messages.ProtoItem_Step || tearDownItems[2].GetStep().GetActualText() != `Delete from "dbo.Error"` {
+		t.Errorf("Expected third tear down item to be step 'Delete from \"dbo.Error\"', got %v", tearDownItems[2])
+	}
+	if tearDownItems[3].GetItemType() != gauge_messages.ProtoItem_Comment || tearDownItems[3].GetComment().GetText() != "Trailing teardown comment" {
+		t.Errorf("Expected fourth tear down item to be comment 'Trailing teardown comment', got %v", tearDownItems[3])
+	}
+
+	expectedSteps := []string{
+		`Note the DB time as "StartTestTime"`,
+		`Send message "GoofyMessage"`,
+		`Delete from "dbo.Error"`,
+	}
+	if len(executedSteps) != len(expectedSteps) {
+		t.Fatalf("Expected %d executed steps (%v), got %d (%v)", len(expectedSteps), expectedSteps, len(executedSteps), executedSteps)
+	}
+	for i, want := range expectedSteps {
+		if executedSteps[i] != want {
+			t.Errorf("Step %d: expected %q, got %q", i, want, executedSteps[i])
+		}
+	}
+}
+
+func TestExecuteScenarioTearDownItemsFiltersNonTearDownItems(t *testing.T) {
+	origMaxRetries, origRetryTags := MaxRetriesCount, RetryOnlyTags
+	MaxRetriesCount, RetryOnlyTags = 1, ""
+	defer func() {
+		MaxRetriesCount, RetryOnlyTags = origMaxRetries, origRetryTags
+	}()
+
+	specText := `# Spec with comment-only teardown
+
+## Scenario 1
+* Main step
+
+___
+__TEAR DOWN__
+`
+	spec, res, err := new(parser.SpecParser).Parse(specText, gauge.NewConceptDictionary(), "")
+	if err != nil || !res.Ok {
+		t.Fatalf("Unexpected parse failure: err=%v, parseErrs=%v", err, res.ParseErrors)
+	}
+	// Simulate parser/dataTableSpecs.go appending a non-table scenario after teardown in Items.
+	spec.Items = append(spec.Items, spec.Scenarios[0], &gauge.TearDown{Value: "___"})
+
+	r := &mockRunner{
+		ExecuteAndGetStatusFunc: func(m *gauge_messages.Message) *gauge_messages.ProtoExecutionResult {
+			return &gauge_messages.ProtoExecutionResult{}
+		},
+	}
+	h := &mockPluginHandler{NotifyPluginsfunc: func(m *gauge_messages.Message) {}, GracefullyKillPluginsfunc: func() {}}
+	se := newSpecExecutor(spec, r, h, gauge.NewBuildErrors(), 0)
+
+	sceResult, err := se.executeScenario(spec.Scenarios[0])
+	if err != nil {
+		t.Fatalf("Unexpected error executing scenario: %v", err)
+	}
+	tearDownItems := sceResult.ProtoScenario.GetTearDownSteps()
+	if len(tearDownItems) != 1 {
+		t.Fatalf("Expected 1 tear down item (comment only), got %d: %v", len(tearDownItems), tearDownItems)
+	}
+	if tearDownItems[0].GetItemType() != gauge_messages.ProtoItem_Comment || tearDownItems[0].GetComment().GetText() != "__TEAR DOWN__" {
+		t.Errorf("Expected comment '__TEAR DOWN__', got %v", tearDownItems[0])
+	}
+}
+
+func TestExecuteScenarioTearDownFallbackWithoutItems(t *testing.T) {
+	origMaxRetries, origRetryTags := MaxRetriesCount, RetryOnlyTags
+	MaxRetriesCount, RetryOnlyTags = 1, ""
+	defer func() {
+		MaxRetriesCount, RetryOnlyTags = origMaxRetries, origRetryTags
+	}()
+
+	tdStep := &gauge.Step{Value: "cleanup", LineText: "cleanup", LineNo: 5}
+	scenario := &gauge.Scenario{
+		Heading: &gauge.Heading{Value: "S1", LineNo: 2},
+		Span:    &gauge.Span{Start: 2, End: 3},
+	}
+	spec := &gauge.Specification{
+		Heading:       &gauge.Heading{Value: "Spec", LineNo: 1},
+		Scenarios:     []*gauge.Scenario{scenario},
+		TearDownSteps: []*gauge.Step{tdStep},
+	}
+
+	var executedSteps []string
+	r := &mockRunner{
+		ExecuteAndGetStatusFunc: func(m *gauge_messages.Message) *gauge_messages.ProtoExecutionResult {
+			if m.GetMessageType() == gauge_messages.Message_ExecuteStep {
+				executedSteps = append(executedSteps, m.GetExecuteStepRequest().GetActualStepText())
+			}
+			return &gauge_messages.ProtoExecutionResult{}
+		},
+	}
+	h := &mockPluginHandler{NotifyPluginsfunc: func(m *gauge_messages.Message) {}, GracefullyKillPluginsfunc: func() {}}
+	se := newSpecExecutor(spec, r, h, gauge.NewBuildErrors(), 0)
+
+	sceResult, err := se.executeScenario(scenario)
+	if err != nil {
+		t.Fatalf("Unexpected error executing scenario: %v", err)
+	}
+	tearDownItems := sceResult.ProtoScenario.GetTearDownSteps()
+	if len(tearDownItems) != 1 || tearDownItems[0].GetItemType() != gauge_messages.ProtoItem_Step {
+		t.Fatalf("Expected 1 teardown step item, got %v", tearDownItems)
+	}
+	if len(executedSteps) != 1 || executedSteps[0] != "cleanup" {
+		t.Errorf("Expected executed step [cleanup], got %v", executedSteps)
+	}
+}
